@@ -11,6 +11,8 @@ import { brl, erroMsg, minutosDesde, NOME_STATUS_ITEM, NOME_TIPO, parseValor, qt
 import { usePode } from "@/lib/sessao";
 import type { Adicional, Categoria, Configuracoes, Mesa, Pedido, PedidoItem, Produto, ProdutoAdicional, StatusItem } from "@/lib/types";
 import { Abas, Botao, Campo, Carregando, Cartao, Entrada, Etiqueta, Modal, Selecao, Vazio, cx, useAviso } from "@/components/ui";
+import { hojeISO } from "@/lib/format";
+import type { CardapioDiario } from "@/lib/cardapio-diario";
 import { Cardapio, type DadosCardapio, type NovoItem } from "@/components/comanda/cardapio";
 import { PagamentoModal, QuitadoModal } from "@/components/comanda/pagamento";
 
@@ -49,6 +51,12 @@ export default function ComandaPage() {
     ]);
     return { categorias, produtos, adicionais, vinculos, config };
   });
+
+  const diaAtual = hojeISO();
+  const diarioQ = useDados<CardapioDiario | null>(async () =>
+    q<CardapioDiario | null>(supabase().from("cardapio_diario").select("*").eq("dia", diaAtual).maybeSingle()), [diaAtual]);
+  useTempoReal(["cardapio_diario"], diarioQ.recarregar);
+  const diario = !diarioQ.erro && diarioQ.dados?.dia === diaAtual ? diarioQ.dados : null;
 
   const [aba, setAba] = useState<"cardapio" | "conta">("cardapio");
   const [pagando, setPagando] = useState(false);
@@ -221,7 +229,7 @@ export default function ComandaPage() {
       <div className={cx("grid grid-cols-1 gap-5", aberto && "lg:grid-cols-[minmax(0,1fr)_400px]")}>
         {aberto && (
           <div className={cx("min-w-0", aba !== "cardapio" && "hidden lg:block", adicionando && "pointer-events-none opacity-70")}>
-            {cardapioQ.dados && <Cardapio dados={cardapioQ.dados} aoAdicionar={adicionar} />}
+            {cardapioQ.dados && <Cardapio dados={cardapioQ.dados} diario={diario} erroDiario={diarioQ.erro} aoAdicionar={adicionar} />}
           </div>
         )}
         <div className={cx("min-w-0", aberto && aba !== "conta" && "hidden lg:block", "lg:sticky lg:top-20 lg:self-start")}>{conta}</div>
