@@ -8,10 +8,15 @@ import { brl, erroMsg, hojeISO, num, parseValor } from "@/lib/format";
 import type { Adicional, Categoria, Produto, ProdutoAdicional, Setor, VwProdutosVendidos } from "@/lib/types";
 import { Botao, Campo, Carregando, Cartao, Chave, Entrada, Etiqueta, Kpi, Modal, Pilulas, Selecao, Titulo, Vazio, cx, useAviso } from "@/components/ui";
 
+import { usePode } from "@/lib/sessao";
+import { EditorDiario } from "@/components/comanda/diario";
+
 const NOME_SETOR: Record<Setor, string> = { cozinha: "Cozinha", bar: "Bar", nenhum: "Não passa pela cozinha" };
 
 export default function CardapioPage() {
   const avisar = useAviso();
+  const podeEditarDia = usePode("dono", "gerente");
+  const [diario, setDiario] = useState(false);
   const { dados, carregando, erro, recarregar } = useDados(async () => {
     const sb = supabase();
     const [categorias, produtos, adicionais, vinculos, vendidos] = await Promise.all([
@@ -66,8 +71,10 @@ export default function CardapioPage() {
 
   return (
     <div className="mx-auto max-w-7xl">
+      {diario && podeEditarDia && <EditorDiario aoFechar={() => setDiario(false)} />}
       <Titulo modulo="Retaguarda · Cardápio" sub="Pratos, bebidas, preços e adicionais. O que você muda aqui aparece na hora no PDV e no celular do garçom."
         acoes={<>
+          {podeEditarDia && <Botao variante="suave" onClick={() => setDiario(true)}>Cardápio do dia</Botao>}
           <Botao variante="suave" onClick={() => setModal("categorias")}><Layers className="size-4" /> Categorias</Botao>
           <Botao variante="suave" onClick={() => setModal("adicionais")}><Tags className="size-4" /> Adicionais</Botao>
           <Botao onClick={() => setEditando("novo")} disabled={categorias.length === 0}><Plus className="size-4" /> Novo item</Botao>

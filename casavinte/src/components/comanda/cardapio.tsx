@@ -1,10 +1,12 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import { Search, Plus, Minus, MessageSquarePlus } from "lucide-react";
 import { brl, num, parseValor } from "@/lib/format";
 import type { Adicional, Categoria, Produto, ProdutoAdicional } from "@/lib/types";
 import { Botao, Campo, Entrada, Modal, cx } from "@/components/ui";
+
+import { executivo, formatarSelecao, selecaoValida, type CardapioDiario } from "@/lib/cardapio-diario";
 
 export type DadosCardapio = {
   categorias: Categoria[];
@@ -16,7 +18,7 @@ export type DadosCardapio = {
 export type NovoItem = { produto: Produto; quantidade: number; adicionais: string[]; observacao: string };
 
 /** Grade do cardápio: busca, categorias e produtos. Toque rápido adiciona 1 unidade. */
-export function Cardapio({ dados, aoAdicionar }: { dados: DadosCardapio; aoAdicionar: (i: NovoItem) => void }) {
+export function Cardapio({ dados, diario, erroDiario, aoAdicionar }: { dados: DadosCardapio; diario?: CardapioDiario | null; erroDiario?: string | null; aoAdicionar: (i: NovoItem) => void }) {
   const [busca, setBusca] = useState("");
   const [cat, setCat] = useState<string>(dados.categorias[0]?.id ?? "");
   const [detalhe, setDetalhe] = useState<Produto | null>(null);
@@ -36,7 +38,7 @@ export function Cardapio({ dados, aoAdicionar }: { dados: DadosCardapio; aoAdici
 
   function tocar(p: Produto) {
     if (!p.disponivel) return;
-    if (p.unidade === "KG" || adicionaisDe.has(p.id)) setDetalhe(p);
+    if (executivo(p) || p.unidade === "KG" || adicionaisDe.has(p.id)) setDetalhe(p);
     else aoAdicionar({ produto: p, quantidade: 1, adicionais: [], observacao: "" });
   }
 
@@ -87,7 +89,7 @@ export function Cardapio({ dados, aoAdicionar }: { dados: DadosCardapio; aoAdici
       {lista.length === 0 && <p className="py-8 text-center text-sm text-stone-500">Nenhum produto encontrado.</p>}
 
       {detalhe && (
-        <ItemModal produto={detalhe} adicionais={adicionaisDe.get(detalhe.id) ?? []}
+        <ItemModal key={detalhe.id + (executivo(detalhe) ? diario?.dia ?? "" : "")} diario={diario ?? null} erroDiario={erroDiario} produto={detalhe} adicionais={adicionaisDe.get(detalhe.id) ?? []}
           aoFechar={() => setDetalhe(null)}
           aoConfirmar={(i) => { aoAdicionar(i); setDetalhe(null); }} />
       )}
@@ -97,9 +99,13 @@ export function Cardapio({ dados, aoAdicionar }: { dados: DadosCardapio; aoAdici
 
 const OBS_RAPIDAS = ["Sem cebola", "Sem salada", "Mal passado", "Ao ponto", "Bem passado", "Para viagem", "Sem gelo"];
 
-function ItemModal({ produto, adicionais, aoFechar, aoConfirmar }: {
+function ItemModal({ diario, erroDiario, produto, adicionais, aoFechar, aoConfirmar }: {
+  diario: CardapioDiario | null; erroDiario?: string | null;
   produto: Produto; adicionais: Adicional[]; aoFechar: () => void; aoConfirmar: (i: NovoItem) => void;
 }) {
+  const ehExecutivo = executivo(produto);
+  const [proteinas, setProteinas] = useState<string[]>([]);
+  const [acomp, setAcomp] = useState<string[]>([]);
   const kg = produto.unidade === "KG";
   const [qtd, setQtd] = useState(1);
   const [peso, setPeso] = useState("");
@@ -109,7 +115,7 @@ function ItemModal({ produto, adicionais, aoFechar, aoConfirmar }: {
   const quantidade = kg ? parseValor(peso) : qtd;
   const extra = adicionais.filter((a) => sel.includes(a.id)).reduce((s, a) => s + Number(a.preco), 0);
   const total = Number.isFinite(quantidade) ? quantidade * (Number(produto.preco) + extra) : 0;
-  const valido = Number.isFinite(quantidade) && quantidade > 0;
+  const valido = Number.isFinite(quantidade) && quantidade > 0 && (!ehExecutivo || selecaoValida(diario, proteinas, acomp));
 
   const alternarObs = (o: string) =>
     setObs((atual) => atual.includes(o) ? atual.replace(o, "").replace(/^,\s*|,\s*$|,\s*,/g, "").trim() : atual ? `${atual}, ${o}` : o);
@@ -117,7 +123,7 @@ function ItemModal({ produto, adicionais, aoFechar, aoConfirmar }: {
   return (
     <Modal aberto aoFechar={aoFechar} titulo={produto.nome}
       rodape={<Botao className="w-full" tamanho="lg" disabled={!valido}
-        onClick={() => aoConfirmar({ produto, quantidade, adicionais: sel, observacao: obs.trim() })}>
+        onClick={() => aoConfirmar({ produto, quantidade, adicionais: sel, observacao: ehExecutivo && diario ? [`Proteínas: ${formatarSelecao(diario.proteinas, proteinas)}`, `Acompanhamentos: ${formatarSelecao(diario.acompanhamentos, acomp) || "Nenhum"}`, obs.trim()].filter(Boolean).join(" | ") : obs.trim() })}>
         Adicionar · {brl(total)}
       </Botao>}>
       <div className="space-y-5">
@@ -137,6 +143,12 @@ function ItemModal({ produto, adicionais, aoFechar, aoConfirmar }: {
           </div>
         )}
 
+        {ehExecutivo && (diario ? <>
+          <Grupo titulo="Proteínas" minimo={1} maximo={2} nomes={diario.proteinas} selecionados={proteinas} mudar={setProteinas} />
+          <Grupo titulo="Acompanhamentos" minimo={0} maximo={4} nomes={diario.acompanhamentos} selecionados={acomp} mudar={setAcomp} />
+          <p className="text-xs text-stone-500">As escolhas são por prato. Para pratos diferentes, adicione separadamente.</p>
+          {(!proteinas.every(n => diario.proteinas.includes(n)) || !acomp.every(n => diario.acompanhamentos.includes(n))) && <p role="alert" className="text-sm text-red-700">O cardápio mudou. Limpe as escolhas e selecione novamente.</p>}
+        </> : <p role="status" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{erroDiario ? "Não foi possível consultar o cardápio diário. Avise o gerente." : "Cardápio do dia ainda não publicado. Solicite ao gerente."}</p>)}
         {adicionais.length > 0 && (
           <div>
             <p className="mb-2 text-sm font-medium text-stone-700">Adicionais</p>
@@ -170,4 +182,29 @@ function ItemModal({ produto, adicionais, aoFechar, aoConfirmar }: {
       </div>
     </Modal>
   );
+}
+
+function Grupo({ titulo, minimo, maximo, nomes, selecionados, mudar }: {
+  titulo: string; minimo: number; maximo: number; nomes: string[]; selecionados: string[];
+  mudar: Dispatch<SetStateAction<string[]>>;
+}) {
+  return <section className="overflow-hidden rounded-xl border border-stone-200">
+    <div className="bg-stone-100 p-3">
+      <div className="flex justify-between font-semibold"><span>{titulo}</span><span>{selecionados.length}/{maximo}</span></div>
+      <p className="text-xs text-stone-600">{minimo ? "Obrigatório · Mínimo " + minimo : "Opcional"} · Máximo {maximo}</p>
+    </div>
+    {nomes.length === 0 && <p className="p-3 text-sm text-stone-500">Nenhuma opção disponível.</p>}
+    {[...new Set(nomes)].map(n => {
+      const quantidade = selecionados.filter(v => v === n).length;
+      return <div key={n} className="flex items-center justify-between gap-2 border-t border-stone-100 p-3">
+        <span className="text-sm">{n}<small className="block text-stone-500">Incluso · R$ 0,00</small></span>
+        <div className="flex shrink-0 items-center gap-2">
+          <button type="button" aria-label={"Remover " + n} disabled={!quantidade} onClick={() => mudar(v => { const i = v.indexOf(n); return i < 0 ? v : v.filter((_, j) => j !== i); })} className="size-9 rounded-lg bg-stone-100 disabled:opacity-30">−</button>
+          <span className="w-5 text-center tabular">{quantidade}</span>
+          <button type="button" aria-label={"Adicionar " + n} disabled={selecionados.length >= maximo} onClick={() => mudar(v => v.length < maximo ? [...v, n] : v)} className="size-9 rounded-lg bg-stone-100 disabled:opacity-30">+</button>
+        </div>
+      </div>;
+    })}
+    <div className="flex justify-end border-t p-2"><button type="button" onClick={() => mudar([])} className="text-sm font-semibold text-brasa-700">Limpar</button></div>
+  </section>;
 }
